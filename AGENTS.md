@@ -106,6 +106,19 @@ again on every file it moved there itself. When a new event file appears:
 4. Move the file to `done/` or `failed/`, and report to the user according to
    the playbook.
 
+**Sweep stale claims.** A claim can be orphaned: if the agent session dies
+mid-processing (a context compaction, a crash, a host rebuild), the file
+sits in `processing/` and its run stays at `processing` forever — nothing
+else ever looks there. So the watcher should, on each check, also look at
+`processing/` on purpose (separately from new-file matching): any claim
+older than a generous threshold — well beyond the longest processing time
+you expect — goes back into `INBOX_DIR/<hook>/` for a fresh attempt, flagged
+in the wake as requeued so the agent checks for duplicates before redoing
+side effects (the earlier attempt may have gotten partway). Count requeues
+per event; after a few (say 3), park the file in `failed/` instead and have
+the agent report the run failed and tell the user, rather than looping
+forever on an event that kills every attempt.
+
 ## Step 4 — Endpoints carry their instructions
 
 Each endpoint has an `instructions` field — its playbook — stored in the
