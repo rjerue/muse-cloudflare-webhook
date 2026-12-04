@@ -36,11 +36,17 @@ export interface Env {
   EVENTS: KVNamespace;
   ADMIN_TOKEN: string;
   HOOK_TOKENS?: string;
+  /** Optional override for the across-all-endpoints hourly run cap. */
+  GLOBAL_HOURLY_LIMIT?: string;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
 const EVENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 const RUN_TTL_SECONDS = 90 * 24 * 60 * 60;
+// Grok-parity defaults: 200 runs/hour per routine, 300/hour across routines.
+// The per-endpoint value can be overridden per endpoint (see rate_limit_per_hour).
+const DEFAULT_ENDPOINT_HOURLY_LIMIT = 200;
+const DEFAULT_GLOBAL_HOURLY_LIMIT = 300;
 const EVT = "evt:";
 const CFG = "cfg:endpoint:";
 const RUN = "run:";
@@ -51,6 +57,8 @@ interface Endpoint {
   token_plain?: string; // bootstrap endpoints from HOOK_TOKENS only
   enabled: boolean;
   instructions: string;
+  /** Max accepted events per hour for this endpoint; null/absent = default. */
+  rate_limit_per_hour?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -139,9 +147,29 @@ function publicEndpoint(ep: Endpoint) {
     name: ep.name,
     enabled: ep.enabled,
     instructions: ep.instructions,
+    rate_limit_per_hour: ep.rate_limit_per_hour ?? DEFAULT_ENDPOINT_HOURLY_LIMIT,
     created_at: ep.created_at,
     updated_at: ep.updated_at,
   };
+}
+
+// ------------------------------------------------------------ rate limiting
+// Hourly fixed-window counters in KV ("cnt:<scope>:<YYYY-MM-DDTHH>").
+// KV read-modify-write is not atomic, so under heavy concurrency the counts
+// are approximate — acceptable for a run cap. Use a Durable Object if you
+// need exact accounting.
+
+function hourWindow(): string {
+  return new Date().toISOString().slice(0, 13);
+}
+
+async function peekCount(env: Env, key: string): Promise<number> {
+  return Number((await env.EVENTS.get(key)) ?? "0") || 0;
+}
+
+async function bumpCount(env: Env, key: string): Promise<void> {
+  const next = (await peekCount(env, key)) + 1;
+  await env.EVENTS.put(key, String(next), { expirationTtl: 2 * 60 * 60 });
 }
 
 async function listRuns(env: Env, hook?: string, limit = 50): Promise<Run[]> {
@@ -185,6 +213,18 @@ async function receive(request: Request, env: Env, name: string): Promise<Respon
 
   if (!ep.enabled) return json({ error: "endpoint disabled" }, 410);
 
+  // Run limits (Grok parity): per-endpoint default 200/hour, global default
+  // 300/hour. Over the limit: 429, nothing queued, no run record.
+  const win = hourWindow();
+  const epLimit = ep.rate_limit_per_hour ?? DEFAULT_ENDPOINT_HOURLY_LIMIT;
+  const globalLimit =
+    Number(env.GLOBAL_HOURLY_LIMIT ?? "") || DEFAULT_GLOBAL_HOURLY_LIMIT;
+  const epCount = await peekCount(env, `cnt:${name}:${win}`);
+  const allCount = await peekCount(env, `cnt:__all__:${win}`);
+  if (epCount >= epLimit || allCount >= globalLimit) {
+    return json({ error: "rate limit exceeded", limit_per_hour: epLimit }, 429);
+  }
+
   const length = Number(request.headers.get("content-length") ?? "0");
   if (length > MAX_BODY_BYTES) return json({ error: "payload too large" }, 413);
   const raw = await request.text();
@@ -217,6 +257,8 @@ async function receive(request: Request, env: Env, name: string): Promise<Respon
   await env.EVENTS.put(key, JSON.stringify(event), {
     expirationTtl: EVENT_TTL_SECONDS,
   });
+  await bumpCount(env, `cnt:${name}:${win}`);
+  await bumpCount(env, `cnt:__all__:${win}`);
   await saveRun(env, {
     id,
     hook: name,
@@ -288,10 +330,17 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
       name?: string;
       instructions?: string;
       enabled?: boolean;
+      rate_limit_per_hour?: number;
     };
     const name = (body.name ?? "").trim();
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
       return json({ error: "name must be 1-64 chars of A-Z a-z 0-9 _ -" }, 400);
+    }
+    if (
+      body.rate_limit_per_hour !== undefined &&
+      (!Number.isInteger(body.rate_limit_per_hour) || body.rate_limit_per_hour < 1)
+    ) {
+      return json({ error: "rate_limit_per_hour must be a positive integer" }, 400);
     }
     if (await getEndpoint(env, name)) {
       return json({ error: "endpoint already exists" }, 409);
@@ -302,6 +351,7 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
       token_sha256: await sha256Hex(token),
       enabled: body.enabled !== false,
       instructions: body.instructions ?? "",
+      rate_limit_per_hour: body.rate_limit_per_hour ?? null,
       created_at: now,
       updated_at: now,
     };
@@ -331,9 +381,19 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
     const body = (await request.json().catch(() => ({}))) as {
       enabled?: boolean;
       instructions?: string;
+      rate_limit_per_hour?: number | null;
     };
     if (typeof body.enabled === "boolean") ep.enabled = body.enabled;
     if (typeof body.instructions === "string") ep.instructions = body.instructions;
+    if (body.rate_limit_per_hour !== undefined) {
+      if (
+        body.rate_limit_per_hour !== null &&
+        (!Number.isInteger(body.rate_limit_per_hour) || body.rate_limit_per_hour < 1)
+      ) {
+        return json({ error: "rate_limit_per_hour must be a positive integer or null" }, 400);
+      }
+      ep.rate_limit_per_hour = body.rate_limit_per_hour; // null resets to the default
+    }
     ep.updated_at = now;
     if (ep.token_plain && !ep.token_sha256) {
       ep.token_sha256 = await sha256Hex(ep.token_plain);

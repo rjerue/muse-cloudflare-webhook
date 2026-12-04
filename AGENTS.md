@@ -136,6 +136,11 @@ curl -X PATCH "$WORKER_URL/admin/endpoints/recipes" \
 curl -X PATCH "$WORKER_URL/admin/endpoints/recipes" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -d '{"instructions":"<new instructions>"}'
 
+# Override the hourly run limit for one endpoint (default 200; the global
+# default is 300/hour across endpoints, set by the GLOBAL_HOURLY_LIMIT var)
+curl -X PATCH "$WORKER_URL/admin/endpoints/recipes" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -d '{"rate_limit_per_hour":50}'
+
 # Run history for an endpoint
 curl "$WORKER_URL/admin/endpoints/recipes/runs" -H "Authorization: Bearer $ADMIN_TOKEN"
 ```

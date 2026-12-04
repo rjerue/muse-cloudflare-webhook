@@ -94,6 +94,12 @@ The event lands as a JSON file in the inbox within one poll interval
   and a summary). The bridge marks delivery; the agent reports the outcome.
   History is readable per endpoint via the API, the bridge CLI, or the
   read-only dashboard at `/admin`.
+- **Run limits** — Grok-parity defaults: **200 runs/hour per endpoint** and
+  **300/hour across all endpoints**. Over the limit the Worker returns `429`
+  and queues nothing. Override per endpoint with
+  `PATCH /admin/endpoints/<name>` `{"rate_limit_per_hour": N}` (or `null` to
+  reset to the default), and the global cap with the `GLOBAL_HOURLY_LIMIT`
+  Worker variable.
 - **Inbox** — events are files. The agent claims an event by moving it out of
   the inbox, processes it, and files it as done or failed. Nothing is
   processed twice.
