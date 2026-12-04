@@ -45,17 +45,17 @@ One-click deploy of the Worker:
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rjerue/muse-cloudflare-webhook)
 
-…or manually:
+…or with the setup script (KV namespace, secrets, deploy, first endpoint):
 
 ```sh
 git clone https://github.com/rjerue/muse-cloudflare-webhook
 cd muse-cloudflare-webhook
 npm install
-npx wrangler kv namespace create EVENTS   # put the id in wrangler.toml
-npx wrangler secret put ADMIN_TOKEN       # a long random string you generate
-npx wrangler secret put HOOK_TOKENS       # JSON, e.g. {"example":"<token>"}
-npm run deploy
+CLOUDFLARE_API_TOKEN=<token> npm run setup
 ```
+
+Set `HOSTNAME=hooks.example.com` for a custom domain. The script prints the
+generated `ADMIN_TOKEN` once — save it in your password manager.
 
 Then run the bridge next to your agent:
 

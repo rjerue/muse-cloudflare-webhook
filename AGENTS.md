@@ -23,36 +23,29 @@ you: watch the inbox ──▶ on a new event, follow that hook's playbook
 
 ## Step 1 — Deploy the Worker
 
+One command does it (KV namespace, admin secret, deploy, first endpoint):
+
 ```sh
 git clone https://github.com/rjerue/muse-cloudflare-webhook
 cd muse-cloudflare-webhook
 npm install
-npx wrangler login            # the USER completes the browser sign-in
-npx wrangler kv namespace create EVENTS
+CLOUDFLARE_API_TOKEN=<token> npm run setup
 ```
 
-Put the returned KV `id` into `wrangler.toml` (replace the placeholder).
+Wrangler authentication: either set `CLOUDFLARE_API_TOKEN` (permissions:
+Workers Scripts Edit, Workers KV Storage Edit; plus Zone DNS Edit + Workers
+Routes Edit if you set a custom domain) or run `npx wrangler login` first —
+the user completes any browser sign-in themselves. Set
+`HOSTNAME=hooks.example.com` in the environment to attach a custom domain,
+and `FIRST_ENDPOINT` / `FIRST_INSTRUCTIONS` to create the first endpoint
+with its instructions already bound. The script prints the `ADMIN_TOKEN`
+once if it generates one — make sure it lands in the user's password manager
+or your platform's secure store, never in chat logs or the repo.
 
-Generate two secrets with a password manager or `openssl rand -hex 32`.
-**Secrets are entered by the user or through your platform's secure-entry
-flow — never ask the user to paste a secret into chat, and never commit one.**
-
-```sh
-npx wrangler secret put ADMIN_TOKEN   # protects the bridge-facing API
-npx wrangler secret put HOOK_TOKENS   # JSON map of hook name -> token
-```
-
-`HOOK_TOKENS` example for one hook named `example`:
-
-```json
-{"example": "paste-a-long-random-token"}
-```
-
-Deploy:
-
-```sh
-npm run deploy
-```
+What the script does under the hood (the manual path, if you need it):
+`wrangler kv namespace create EVENTS` (id into `wrangler.toml`),
+`wrangler secret put ADMIN_TOKEN`, optionally a `routes` entry for the
+custom domain, `wrangler deploy`, then a `POST /admin/endpoints` call.
 
 **Verify:** `curl https://<worker-url>/health` returns `{"ok":true}`.
 
