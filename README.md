@@ -11,7 +11,8 @@ gap with Cloudflare:
    event in KV. It answers `202` immediately.
 2. A **bridge** running next to the agent polls the Worker, writes events to a
    local inbox directory, and acknowledges them.
-3. The **agent** watches the local inbox and acts on each event.
+3. The **agent** watches the local inbox — via a polling hook or a
+   recurring scheduled job — and acts on each event.
 
 Endpoints are first-class objects in a small registry, managed through an
 admin API that agents themselves use — creating an endpoint, binding its

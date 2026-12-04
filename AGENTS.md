@@ -93,11 +93,36 @@ that the Worker is.) So install for recovery, not just for startup:
 
 ## Step 3 — Wire up the agent (you)
 
-Watch `INBOX_DIR` with the cheapest mechanism your runtime has (a polling
-hook or scheduled check that costs nothing while the inbox is empty). Match
-only event files directly inside `INBOX_DIR/<hook>/` — never recurse into
-the `processing/`, `done/` or `failed/` folders, or the watcher will fire
-again on every file it moved there itself. When a new event file appears:
+The agent needs a processing loop that watches `INBOX_DIR` and works each
+event. There are two proven shapes; pick one — running both invites two
+processors racing the same files.
+
+**Option A — Watcher hook.** Watch `INBOX_DIR` with the cheapest mechanism
+your runtime has (a polling hook or scheduled check that costs nothing
+while the inbox is empty) and wake the agent when a file appears. Lowest
+latency, no idle cost. One production warning: if wakes arrive faster than
+agent turns drain them, queued wakes pile up and several workers end up
+racing the same event files (observed in the field: 31 queued wakes waiting
+when the hook was switched off, with duplicate file copies and claims
+ping-ponging between workers). If your runtime queues wakes this way, make
+each wake cheap to no-op on an empty inbox — or use Option B.
+
+**Option B — Scheduled processor.** A recurring scheduled job (every
+5 minutes is a good default) is the single processor. Each run: verifies
+the bridge is up (restart or reinstall it if not — see Step 2), processes
+any new events and stale claims (below), reports run statuses, and reports
+to the user only as the playbook directs; a run that finds an empty inbox
+ends silently. Costs one agent turn per tick even when idle (~288 turns a
+day at 5 minutes) and adds up to one interval of latency, in exchange for
+an inspectable run history and self-healing by repetition: if a run dies
+mid-event, the next tick picks the claim back up, instead of the event
+depending on one wake-spawned turn surviving to the end. Prefer this when
+wake-spawned turns prove unreliable in your runtime.
+
+Whichever you choose: match only event files directly inside
+`INBOX_DIR/<hook>/` — never recurse into the `processing/`, `done/` or
+`failed/` folders, or the watcher will fire again on every file it moved
+there itself. When a new event file appears:
 
 1. Move it to a `processing/` folder first (this claims it; prevents
    double-processing).
@@ -109,12 +134,18 @@ again on every file it moved there itself. When a new event file appears:
 **Sweep stale claims.** A claim can be orphaned: if the agent session dies
 mid-processing (a context compaction, a crash, a host rebuild), the file
 sits in `processing/` and its run stays at `processing` forever — nothing
-else ever looks there. So the watcher should, on each check, also look at
-`processing/` on purpose (separately from new-file matching): any claim
-older than a generous threshold — well beyond the longest processing time
-you expect — goes back into `INBOX_DIR/<hook>/` for a fresh attempt, flagged
-in the wake as requeued so the agent checks for duplicates before redoing
-side effects (the earlier attempt may have gotten partway). Count requeues
+else ever looks there. So the processing loop should, on each check, also
+look at `processing/` on purpose (separately from new-file matching): any
+claim older than a generous threshold — well beyond the longest processing
+time you expect — goes back into `INBOX_DIR/<hook>/` for a fresh attempt,
+flagged as requeued so the agent checks for duplicates before redoing
+side effects (the earlier attempt may have gotten partway). Workers should
+touch the claimed file before any step that could take more than a couple
+of minutes, as a heartbeat. But an untouched claim is not proof of a dead
+worker — a worker has been observed finishing successfully after ~16
+minutes without a heartbeat — so before resuming a stale claim, check the
+run's recorded status and whether its side effects already happened, and
+keep the threshold generous. Count requeues
 per event; after a few (say 3), park the file in `failed/` instead and have
 the agent report the run failed and tell the user, rather than looping
 forever on an event that kills every attempt.
