@@ -11,6 +11,9 @@
  *   ADMIN_TOKEN (required)  must match the Worker's ADMIN_TOKEN secret
  *   INBOX_DIR   (default ~/muse-webhook-inbox)
  *   POLL_MS     (default 15000)
+ *   NODE_USE_ENV_PROXY=1    required when http_proxy/https_proxy are set:
+ *                           Node's fetch otherwise ignores the proxy and
+ *                           every poll fails with a bare "fetch failed".
  *
  * Run reporting (used by the agent after processing an event):
  *   muse-cloudflare-webhook report <event-id> <processing|succeeded|failed> [summary]
@@ -78,6 +81,20 @@ if (process.argv[2] === "report") {
   });
   console.log(await res.text());
   process.exit(res.ok ? 0 : 1);
+}
+
+// Node's fetch ignores http_proxy/https_proxy unless NODE_USE_ENV_PROXY=1
+// is set in the process environment. Behind a proxy, polls then fail with a
+// bare "fetch failed" — warn loudly at startup instead of failing silently.
+const proxyVar = ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"].find(
+  (name) => process.env[name],
+);
+if (proxyVar && process.env.NODE_USE_ENV_PROXY !== "1") {
+  console.warn(
+    `bridge: warning: ${proxyVar} is set but NODE_USE_ENV_PROXY is not "1"; ` +
+      "Node's fetch will ignore the proxy and polls may fail with \"fetch failed\". " +
+      "Set NODE_USE_ENV_PROXY=1 in the bridge's environment (e.g. its systemd EnvironmentFile).",
+  );
 }
 
 console.log(`bridge: polling ${WORKER_URL} every ${POLL_MS}ms -> ${INBOX_DIR}`);

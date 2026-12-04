@@ -66,6 +66,10 @@ INBOX_DIR="$HOME/muse-webhook-inbox" \
 npx muse-cloudflare-webhook
 ```
 
+Behind a proxy? Node's `fetch` ignores `http_proxy`/`https_proxy` unless
+`NODE_USE_ENV_PROXY=1` is set — see the proxy note in `AGENTS.md` (Step 2).
+A sample systemd unit for running the bridge as a service is in `examples/`.
+
 Send a test event:
 
 ```sh

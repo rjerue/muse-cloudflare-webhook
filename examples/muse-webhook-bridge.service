@@ -1,0 +1,18 @@
+[Unit]
+Description=muse-cloudflare-webhook bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Run as the user/agent account that owns the inbox directory.
+User=REPLACE_WITH_AGENT_USER
+# Holds WORKER_URL, ADMIN_TOKEN, INBOX_DIR (see bridge.env.example).
+# This file contains the admin token: keep it chmod 600, root- or user-owned.
+EnvironmentFile=/etc/muse-cloudflare-webhook/bridge.env
+ExecStart=/usr/bin/node /path/to/muse-cloudflare-webhook/dist/bridge.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

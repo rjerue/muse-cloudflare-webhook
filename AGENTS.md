@@ -63,15 +63,24 @@ The bridge polls every 15 s (`POLL_MS` to change), writes each event to
 after the file is safely on disk. Run it under your platform's supervisor
 (systemd user service, launchd, or your runtime's service mechanism) so it
 restarts after a reboot, and verify the restart behavior once — do not assume
-it.
+it. A sample systemd unit and environment file are in `examples/`.
+
+**Proxies:** if the host reaches the internet through a proxy
+(`http_proxy`/`https_proxy` set), Node's `fetch` ignores those variables
+unless `NODE_USE_ENV_PROXY=1` is also set — without it every poll fails with
+a bare "fetch failed". Put all three in the bridge's environment (with
+systemd, in its `EnvironmentFile`). The bridge warns about this at startup
+when it sees a proxy variable without the flag.
 
 **Verify:** the bridge logs `bridge: polling …` and stays up.
 
 ## Step 3 — Wire up the agent (you)
 
 Watch `INBOX_DIR` with the cheapest mechanism your runtime has (a polling
-hook or scheduled check that costs nothing while the inbox is empty). When a
-new event file appears:
+hook or scheduled check that costs nothing while the inbox is empty). Match
+only event files directly inside `INBOX_DIR/<hook>/` — never recurse into
+the `processing/`, `done/` or `failed/` folders, or the watcher will fire
+again on every file it moved there itself. When a new event file appears:
 
 1. Move it to a `processing/` folder first (this claims it; prevents
    double-processing).
