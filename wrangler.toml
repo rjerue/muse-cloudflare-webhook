@@ -1,0 +1,14 @@
+# muse-cloudflare-webhook — Cloudflare Worker configuration.
+#
+# Setup:
+#   1. npx wrangler kv namespace create EVENTS   -> paste the id below
+#   2. npx wrangler secret put ADMIN_TOKEN       -> a long random string
+#   3. npx wrangler secret put HOOK_TOKENS       -> JSON {"hook-name":"token"}
+#   4. npm run deploy
+name = "muse-cloudflare-webhook"
+main = "src/worker.ts"
+compatibility_date = "2025-11-01"
+
+[[kv_namespaces]]
+binding = "EVENTS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
