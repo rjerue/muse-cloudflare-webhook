@@ -1,3 +1,9 @@
+# muse-cloudflare-webhook bridge — sample systemd unit (system service).
+# Keep a copy of this unit and bridge.env in persistent storage (e.g.
+# ~/.config/systemd/) and have the agent's inbox watcher reinstall the unit
+# if it goes missing: /etc/systemd/system may not survive a host rebuild.
+# See AGENTS.md, Step 2 — "Surviving reboots and rebuilds".
+
 [Unit]
 Description=muse-cloudflare-webhook bridge
 After=network-online.target

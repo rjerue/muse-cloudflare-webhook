@@ -72,6 +72,23 @@ a bare "fetch failed". Put all three in the bridge's environment (with
 systemd, in its `EnvironmentFile`). The bridge warns about this at startup
 when it sees a proxy variable without the flag.
 
+**Surviving reboots and rebuilds:** a stopped bridge fails silently — the
+Worker keeps accepting events and nothing errors; the only symptom is runs
+sitting at `received` instead of moving to `delivered`. (That status split
+is also the diagnosis: stuck at `received` means the bridge is down, not
+that the Worker is.) So install for recovery, not just for startup:
+
+- Enable the service so it starts at boot, and verify that once.
+- Keep a copy of the unit file and the env file in persistent storage (for
+  example the agent's home or config directory). Unit directories such as
+  `/etc/systemd/system` may not survive a host rebuild or reimage.
+- Let the agent's inbox watcher (Step 3) double as the repair mechanism: on
+  each check, verify the service is *installed* as well as active, and if
+  the unit is missing, reinstall it from the persistent copy, reload, enable
+  and start it.
+- If user-level systemd is unavailable (common in containers and minimal
+  VMs), use a system unit with `User=` set to the agent's account instead.
+
 **Verify:** the bridge logs `bridge: polling …` and stays up.
 
 ## Step 3 — Wire up the agent (you)
