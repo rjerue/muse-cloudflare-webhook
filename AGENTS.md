@@ -86,6 +86,17 @@ that the Worker is.) So install for recovery, not just for startup:
   each check, verify the service is *installed* as well as active, and if
   the unit is missing, reinstall it from the persistent copy, reload, enable
   and start it.
+- For the shortest recovery time, add a dedicated guardian: a lightweight
+  polling script (for example a hook) that runs far more often than the
+  processing loop — every 60 seconds — and needs no agent turn. Keep it in
+  persistent storage under the agent runtime's own management, so it
+  survives the same rebuild that wipes the unit. On each poll it verifies
+  the service is installed and active and heals it the same way (reinstall
+  from the persistent copy, reload, enable, start), staying silent on
+  success and waking the agent only when a heal fails. In production this
+  cut worst-case bridge downtime from about 25 minutes — a processing loop
+  whose own runs were delayed — to about a minute, with the loop remaining
+  as the second repair layer.
 - If user-level systemd is unavailable (common in containers and minimal
   VMs), use a system unit with `User=` set to the agent's account instead.
 
